@@ -61,3 +61,38 @@ func TestFrameFillsTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestMouse(t *testing.T) {
+	h := tuitest.New(t, newModel(), 60, 20, nil)
+	h.ClickOn("Item 4")
+	if m := h.Model.(*model); m.cursor != 3 {
+		t.Errorf("click: cursor = %d", m.cursor)
+	}
+	h.Scroll(5, 5, 2)
+	if m := h.Model.(*model); m.cursor != 5 {
+		t.Errorf("wheel: cursor = %d", m.cursor)
+	}
+	// A double click deletes, through the confirm; a click answers it.
+	h.ClickOn("Item 6")
+	h.ClickOn("Item 6")
+	h.ClickOn("yes")
+	if m := h.Model.(*model); len(m.items) != 11 || m.items[5] != "Item 7" {
+		t.Errorf("items = %v", m.items)
+	}
+	// Hints are clickable, and a click outside closes the popup.
+	h.Keys("space")
+	h.ClickOn("themes")
+	if h.Model.(*model).themes == nil {
+		t.Fatal("clicking the themes hint should open the picker")
+	}
+	h.ClickOn(theme.All[1].Name)
+	h.Click(0, 0)
+	if m := h.Model.(*model); m.themes != nil || m.pal.T.ID != theme.All[0].ID {
+		t.Error("a click outside cancels the theme")
+	}
+	h.Keys("g")
+	h.Click(59, 0)
+	if h.Model.(*model).parser.Pending() {
+		t.Error("a click outside which-key clears the sequence")
+	}
+}

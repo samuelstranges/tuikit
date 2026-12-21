@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/samuelstranges/tuikit/keys"
+	"github.com/samuelstranges/tuikit/mouse"
 	"github.com/samuelstranges/tuikit/paint"
 )
 
@@ -123,6 +124,17 @@ func (h *Help) Key(msg tea.KeyMsg, rows int) (closed bool, cmd tea.Cmd) {
 		return true, nil
 	}
 	return false, nil
+}
+
+// Mouse scrolls the help with the wheel. rows is HelpRows of the screen.
+func (h *Help) Mouse(ev mouse.Event, rows int) {
+	maxScroll := max(len(h.visible())-rows, 0)
+	switch ev {
+	case mouse.WheelDown:
+		h.scroll = min(h.scroll+3, maxScroll)
+	case mouse.WheelUp:
+		h.scroll = max(h.scroll-3, 0)
+	}
 }
 
 // View draws the help for a screen width wide, with rows lines of keys.

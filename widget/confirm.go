@@ -47,6 +47,39 @@ func (c *Confirm) Key(msg tea.KeyMsg) (closed bool, run func() tea.Cmd) {
 	return false, nil
 }
 
+// Click handles a click at column x, row y of the box (0, 0 is its
+// corner): on an answer, it is that key. Elsewhere in the box it does
+// nothing; a click outside the box is the app's to treat as no.
+func (c *Confirm) Click(x, y int) (closed bool, run func() tea.Cmd) {
+	if y != len(c.Body)+3 {
+		return false, nil
+	}
+	// The answers sit after the border and two spaces; each is a key, then
+	// its label.
+	at := 3
+	hit := func(key, label string) bool {
+		w := ansi.StringWidth(" "+key+" ") + ansi.StringWidth(label)
+		in := x >= at && x < at+w
+		at += w
+		return in
+	}
+	if c.Opts != nil {
+		for _, o := range c.Opts {
+			if hit(o.Key, " "+o.Label+"   ") {
+				return true, o.Run
+			}
+		}
+		return false, nil
+	}
+	if hit("y", " yes   ") {
+		return true, c.Yes
+	}
+	if hit("n", " no") {
+		return true, nil
+	}
+	return false, nil
+}
+
 // View draws the box for a screen width wide: a warning color for yes/no,
 // the accent for a choice.
 func (c *Confirm) View(p paint.Palette, width int) string {

@@ -26,9 +26,10 @@ views, columns and data, and calls these.
 | `keys` | turns keys into actions: a count, then a key or sequence (`5j`, `gg`, `r4`). Bindings can belong to some views only (`"want,read"`). Half-typed sequences list what can follow, for which-key; space opens a leader menu, and backspace from it shows the base layer. `Remap` applies a config's `[keys]` |
 | `theme` | ten themes (Tokyo Night, Catppuccin, Rosé Pine, Gruvbox, Kanagawa, Nord, Everforest…) as semantic tokens, with a WCAG contrast test |
 | `paint` | a theme as lipgloss colors, and drawing that always fills its cells: `Fit`, `Cut`, `Spaces`, rounded `Box` / `FootedBox`, `Place` and `Center` for popups, tag `Chips`, `Pill`s and `Gauge`s, transparency |
-| `widget` | `WhichKey`, `Help` (grouped and filterable), `Confirm` (yes/no, or a choice) and the `Themes` picker with live preview. Each handles its keys and says what happened |
+| `widget` | `WhichKey`, `Help` (grouped and filterable), `Confirm` (yes/no, or a choice) and the `Themes` picker with live preview. Each handles its keys, and clicks or the wheel, and says what happened |
+| `mouse` | clicks, double clicks and wheel steps from Bubble Tea's mouse messages, and `Zones`: rectangles an app records while drawing, to find what the pointer is on |
 | `prompt` | a line input with emacs keys, history (↑ ↓) saved per group, and tab completion |
-| `tuitest` | runs a model synchronously in tests, presses keys and types, and checks screens: `CheckFrame` (exactly w×h cells) and `Golden` files |
+| `tuitest` | runs a model synchronously in tests, presses keys, types, clicks and scrolls, and checks screens: `CheckFrame` (exactly w×h cells) and `Golden` files |
 
 ## Using it
 
@@ -57,6 +58,34 @@ Apps embed `prompt.Line` in their own prompt type, keep their glyphs next to
 a `paint.Palette`, and alias the helpers they use on every line
 (`on = paint.On`, `fit = paint.Fit`).
 
+### The mouse
+
+Turn it on with `tea.WithMouseCellMotion()`. A frame is text, so record
+what answers to clicks as you draw it, and look the pointer up later:
+
+```go
+// In View:
+m.zones.Reset()
+m.zones.Add("row", i, 0, y, width, 1)
+
+// In Update, on a tea.MouseMsg:
+switch ev := m.clicks.Read(msg); ev { // a mouse.Reader
+case mouse.WheelDown:
+	m.move(1)
+case mouse.Click, mouse.DoubleClick:
+	if z, ok := m.zones.At(msg.X, msg.Y); ok && z.ID == "row" {
+		m.cursor = z.N
+	}
+}
+```
+
+Popups take positions from their own corner. Draw them through one function
+that returns the popup and where it goes (`paint.Centered`), so a click can
+be turned into a cell of it, and checked with `paint.Inside`. Then
+`Confirm.Click`, `Themes.Mouse` and `Help.Mouse` handle it, and
+`widget.WhichKeyAt` gives the key of a clicked hint to feed to the parser.
+`example/` does all of this.
+
 Remove a popup before running what it returns: `Confirm.Key` gives back
 `run`, which may open the next popup.
 
@@ -66,6 +95,7 @@ Remove a popup before running what it returns: `Confirm.Key` gives back
 h := tuitest.New(t, model, 120, 30, dropTimers) // dropTimers skips animation ticks
 h.Keys("g", "d", "r", "4")
 h.Type("some text")
+h.ClickOn("Item 4")             // or h.Click(x, y), h.Scroll(x, y, 3)
 tuitest.CheckFrame(t, "read view", h.Model.View(), 120, 30)
 tuitest.Golden(t, "read", h.Screen(), "make golden")
 ```

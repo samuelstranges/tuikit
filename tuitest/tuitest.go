@@ -85,6 +85,47 @@ func (h *Harness) Type(s string) {
 	}
 }
 
+// Click presses the left button at column x, row y. Two clicks on one cell
+// within mouse.DoubleClickTime are a double click to an app reading them
+// with a mouse.Reader.
+func (h *Harness) Click(x, y int) {
+	h.T.Helper()
+	h.Send(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	h.Send(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease})
+}
+
+// Scroll turns the wheel n steps at column x, row y: down for n > 0, up for
+// n < 0.
+func (h *Harness) Scroll(x, y, n int) {
+	h.T.Helper()
+	b := tea.MouseButtonWheelDown
+	if n < 0 {
+		b, n = tea.MouseButtonWheelUp, -n
+	}
+	for range n {
+		h.Send(tea.MouseMsg{X: x, Y: y, Button: b, Action: tea.MouseActionPress})
+	}
+}
+
+// Find is the cell where text first appears on screen, for clicking it.
+// It fails the test if the text isn't there.
+func (h *Harness) Find(text string) (x, y int) {
+	h.T.Helper()
+	for y, l := range strings.Split(h.Screen(), "\n") {
+		if i := strings.Index(l, text); i >= 0 {
+			return ansi.StringWidth(l[:i]), y
+		}
+	}
+	h.T.Fatalf("%q is not on screen:\n%s", text, h.Screen())
+	return 0, 0
+}
+
+// ClickOn clicks the first cell of text on screen.
+func (h *Harness) ClickOn(text string) {
+	h.T.Helper()
+	h.Click(h.Find(text))
+}
+
 // Screen is the model's view without colors.
 func (h *Harness) Screen() string { return ansi.Strip(h.Model.View()) }
 

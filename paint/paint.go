@@ -164,8 +164,21 @@ func Place(bg, fg string, x, y int) string {
 
 // Center draws popup in the middle of screen, which is w×h cells.
 func Center(screen, popup string, w, h int) string {
+	x, y := Centered(popup, w, h)
+	return Place(screen, popup, x, y)
+}
+
+// Centered is where Center puts popup's top-left corner on a w×h screen,
+// for turning a click into a cell of the popup.
+func Centered(popup string, w, h int) (x, y int) {
 	pw, ph := lipgloss.Width(popup), lipgloss.Height(popup)
-	return Place(screen, popup, max((w-pw)/2, 0), max((h-ph)/2, 0))
+	return max((w-pw)/2, 0), max((h-ph)/2, 0)
+}
+
+// Inside reports whether column x, row y, counted from popup's corner, is
+// on the popup.
+func Inside(popup string, x, y int) bool {
+	return x >= 0 && y >= 0 && x < lipgloss.Width(popup) && y < lipgloss.Height(popup)
 }
 
 // StyleInput gives a text input colors on the background it sits on, with

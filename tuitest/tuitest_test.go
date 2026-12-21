@@ -101,3 +101,29 @@ type fakeT struct {
 func (f *fakeT) Errorf(string, ...any) { f.errors++ }
 func (f *fakeT) Fatalf(string, ...any) { f.errors++ }
 func (f *fakeT) Helper()               {}
+
+// clicks records mouse messages over a fixed screen.
+type clicks struct{ got []tea.MouseMsg }
+
+func (c *clicks) Init() tea.Cmd { return nil }
+func (c *clicks) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m, ok := msg.(tea.MouseMsg); ok {
+		c.got = append(c.got, m)
+	}
+	return c, nil
+}
+func (c *clicks) View() string { return "one\nthe ★ two" }
+
+func TestMouse(t *testing.T) {
+	c := &clicks{}
+	h := New(t, c, 9, 2, nil)
+	h.ClickOn("two")
+	if len(c.got) != 2 || c.got[0].X != 6 || c.got[0].Y != 1 || c.got[0].Action != tea.MouseActionPress || c.got[1].Action != tea.MouseActionRelease {
+		t.Errorf("click = %+v", c.got)
+	}
+	c.got = nil
+	h.Scroll(1, 0, -2)
+	if len(c.got) != 2 || c.got[1].Button != tea.MouseButtonWheelUp {
+		t.Errorf("scroll = %+v", c.got)
+	}
+}

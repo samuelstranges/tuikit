@@ -4,6 +4,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/samuelstranges/tuikit/mouse"
 	"github.com/samuelstranges/tuikit/paint"
 	"github.com/samuelstranges/tuikit/theme"
 )
@@ -57,9 +58,34 @@ func (t *Themes) Key(msg tea.KeyMsg) ThemeEvent {
 	return ThemePreview
 }
 
+// Mouse handles a mouse event at column x, row y of the picker (0, 0 is
+// its corner): the wheel moves, a click previews a theme, and a click on
+// the one already shown keeps it.
+func (t *Themes) Mouse(ev mouse.Event, x, y int) ThemeEvent {
+	switch ev {
+	case mouse.WheelDown:
+		return t.Key(tea.KeyMsg{Type: tea.KeyDown})
+	case mouse.WheelUp:
+		return t.Key(tea.KeyMsg{Type: tea.KeyUp})
+	case mouse.Click, mouse.DoubleClick:
+		i := y - 1
+		if i < 0 || i >= len(theme.All) || x < 1 || x > themesWidth {
+			return ThemeNothing
+		}
+		if i == t.cursor {
+			return ThemeChosen
+		}
+		t.cursor = i
+		return ThemePreview
+	}
+	return ThemeNothing
+}
+
+const themesWidth = 36
+
 // View draws the list, each theme with a row of its colors.
 func (t *Themes) View(p paint.Palette) string {
-	w := 36
+	w := themesWidth
 	var lines []string
 	for i, th := range theme.All {
 		bg := p.Overlay

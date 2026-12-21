@@ -235,7 +235,8 @@ func (p *Parser) Reset() {
 type Hint struct {
 	Key    string
 	Desc   string
-	Folder bool // a prefix that opens more keys
+	Folder bool   // a prefix that opens more keys
+	Next   string // the key to feed for this cell, as Feed takes it ("j", "space")
 }
 
 // Hints lists the keys that can follow what was typed; in the base layer,
@@ -276,7 +277,7 @@ func (p *Parser) Hints() []Hint {
 		if c.action != "" {
 			byAction[c.action] = len(hints)
 		}
-		hints = append(hints, Hint{Key: Display(c.keys[0]), Desc: c.desc, Folder: c.folder})
+		hints = append(hints, Hint{Key: Display(c.keys[0]), Desc: c.desc, Folder: c.folder, Next: c.keys[0]})
 	}
 	sort.SliceStable(hints, func(i, j int) bool { return order(hints[i].Key) < order(hints[j].Key) })
 	return hints

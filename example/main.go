@@ -1,6 +1,6 @@
 // example is the smallest app built the tuikit way: a list with vim keys,
-// counts, which-key, a leader menu, help, a confirm and live themes. Copy it
-// to start a new TUI.
+// counts, which-key, a leader menu, help, a confirm, live themes and the
+// mouse. Copy it to start a new TUI.
 package main
 
 import (
@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/samuelstranges/tuikit/keys"
+	"github.com/samuelstranges/tuikit/mouse"
 	"github.com/samuelstranges/tuikit/paint"
 	"github.com/samuelstranges/tuikit/theme"
 	"github.com/samuelstranges/tuikit/widget"
@@ -42,6 +43,9 @@ type model struct {
 	cursor        int
 	width, height int
 
+	clicks mouse.Reader
+	zones  mouse.Zones // the rows of the last frame
+
 	confirm *widget.Confirm
 	help    *widget.Help
 	themes  *widget.Themes
@@ -64,6 +68,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case tea.KeyMsg:
 		return m, m.key(msg)
+	case tea.MouseMsg:
+		return m, m.mouse(msg)
 	}
 	return m, nil
 }
@@ -87,18 +93,14 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		}
 		return cmd
 	case m.themes != nil:
-		switch m.themes.Key(msg) {
-		case widget.ThemePreview:
-			m.pal = paint.New(m.themes.Current(), false)
-		case widget.ThemeChosen:
-			m.themes = nil // an app saves the choice to its config here
-		case widget.ThemeCancel:
-			m.pal = paint.New(m.themes.Before(), false)
-			m.themes = nil
-		}
-		return nil
+		return m.themeEvent(m.themes.Key(msg))
 	}
-	r := m.parser.Feed(msg.String())
+	return m.press(msg.String())
+}
+
+// press feeds a key to the parser, from the keyboard or a click on a hint.
+func (m *model) press(k string) tea.Cmd {
+	r := m.parser.Feed(k)
 	n := max(r.Count, 1)
 	switch r.Action {
 	case "down":
@@ -137,10 +139,105 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
+// mouse routes a mouse message, like key: to the popup on top, then to the
+// list. A click outside a popup closes it.
+func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
+	ev := m.clicks.Read(msg)
+	if ev == mouse.None {
+		return nil
+	}
+	if pop, x, y := m.popup(); pop != "" {
+		x, y = msg.X-x, msg.Y-y
+		inside := paint.Inside(pop, x, y)
+		switch {
+		case m.confirm != nil:
+			if !inside && ev == mouse.Click {
+				m.confirm = nil
+				return nil
+			}
+			closed, run := m.confirm.Click(x, y)
+			if closed {
+				m.confirm = nil
+			}
+			if run != nil {
+				return run()
+			}
+		case m.help != nil:
+			if !inside && ev == mouse.Click {
+				m.help = nil
+				return nil
+			}
+			m.help.Mouse(ev, widget.HelpRows(m.height))
+		case m.themes != nil:
+			if !inside && ev == mouse.Click {
+				return m.key(tea.KeyMsg{Type: tea.KeyEsc})
+			}
+			return m.themeEvent(m.themes.Mouse(ev, x, y))
+		default: // which-key
+			if k := widget.WhichKeyAt(m.parser, m.width, m.height, x, y); k != "" && inside {
+				return m.press(k)
+			}
+			if ev == mouse.Click {
+				m.parser.Reset()
+			}
+		}
+		return nil
+	}
+	switch ev {
+	case mouse.WheelDown:
+		return m.press("j")
+	case mouse.WheelUp:
+		return m.press("k")
+	}
+	if z, ok := m.zones.At(msg.X, msg.Y); ok && z.ID == "row" {
+		m.cursor = z.N
+		if ev == mouse.DoubleClick {
+			return m.press("x")
+		}
+	}
+	return nil
+}
+
+// themeEvent acts on what a key or click did in the theme picker.
+func (m *model) themeEvent(e widget.ThemeEvent) tea.Cmd {
+	switch e {
+	case widget.ThemePreview:
+		m.pal = paint.New(m.themes.Current(), false)
+	case widget.ThemeChosen:
+		m.themes = nil // an app saves the choice to its config here
+	case widget.ThemeCancel:
+		m.pal = paint.New(m.themes.Before(), false)
+		m.themes = nil
+	}
+	return nil
+}
+
+// popup is the popup on screen and where its corner is, or "" for none.
+func (m *model) popup() (view string, x, y int) {
+	p := m.pal
+	switch {
+	case m.confirm != nil:
+		view = m.confirm.View(p, m.width)
+	case m.help != nil:
+		view = m.help.View(p, m.width, widget.HelpRows(m.height), "Keys")
+	case m.themes != nil:
+		view = m.themes.View(p)
+	case m.parser.Pending() || m.parser.Base():
+		// which-key docks at the bottom, above the status line.
+		view = widget.WhichKey(p, m.parser, m.width, m.height, nil)
+		return view, 0, max(m.height-1-strings.Count(view, "\n")-1, 1)
+	default:
+		return "", 0, 0
+	}
+	x, y = paint.Centered(view, m.width, m.height)
+	return view, x, y
+}
+
 func (m *model) View() string {
 	if m.width == 0 {
 		return ""
 	}
+	m.zones.Reset()
 	p := m.pal
 	var lines []string
 	title := p.Chip("example", p.T.Bg) + paint.Spaces(1, p.Bg) + paint.On(p.Muted, p.Bg).Render(strconv.Itoa(len(m.items))+" items")
@@ -155,30 +252,21 @@ func (m *model) View() string {
 			bg, bar = p.Selection, paint.On(p.Accent, p.Selection).Render("▌")
 		}
 		lines = append(lines, paint.Fit(bar+paint.Spaces(1, bg)+paint.On(p.Fg, bg).Render(m.items[i]), m.width, bg))
+		m.zones.Add("row", i, 0, i+1, m.width, 1)
 	}
 	status := paint.On(p.Bg, p.Accent).Bold(true).Render(" NORMAL ") + paint.Spaces(1, p.Surface) +
 		paint.On(p.OK, p.Surface).Render(m.message) + paint.Spaces(1, p.Surface) +
 		paint.On(p.Warn, p.Surface).Bold(true).Render(m.parser.Typed())
 	lines = append(lines, paint.Fit(status, m.width, p.Surface))
 	screen := strings.Join(lines, "\n")
-
-	switch {
-	case m.confirm != nil:
-		screen = paint.Center(screen, m.confirm.View(p, m.width), m.width, m.height)
-	case m.help != nil:
-		screen = paint.Center(screen, m.help.View(p, m.width, widget.HelpRows(m.height), "Keys"), m.width, m.height)
-	case m.themes != nil:
-		screen = paint.Center(screen, m.themes.View(p), m.width, m.height)
-	case m.parser.Pending() || m.parser.Base():
-		if wk := widget.WhichKey(p, m.parser, m.width, m.height, nil); wk != "" {
-			screen = paint.Place(screen, wk, 0, max(m.height-1-strings.Count(wk, "\n")-1, 1))
-		}
+	if pop, x, y := m.popup(); pop != "" {
+		screen = paint.Place(screen, pop, x, y)
 	}
 	return screen
 }
 
 func main() {
-	if _, err := tea.NewProgram(newModel(), tea.WithAltScreen()).Run(); err != nil {
+	if _, err := tea.NewProgram(newModel(), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

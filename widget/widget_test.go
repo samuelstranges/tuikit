@@ -10,6 +10,7 @@ import (
 	"github.com/muesli/termenv"
 
 	"github.com/samuelstranges/tuikit/keys"
+	"github.com/samuelstranges/tuikit/mouse"
 	"github.com/samuelstranges/tuikit/paint"
 	"github.com/samuelstranges/tuikit/theme"
 )
@@ -149,5 +150,103 @@ func TestThemes(t *testing.T) {
 	lines := square(t, "themes", th.View(pal))
 	if len(lines) != len(theme.All)+4 || !strings.Contains(lines[1], "▌ Tokyo Night") {
 		t.Errorf("themes:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// find is the cell where text first appears in a drawn popup.
+func find(t *testing.T, view, text string) (x, y int) {
+	t.Helper()
+	for y, l := range strings.Split(ansi.Strip(view), "\n") {
+		if i := strings.Index(l, text); i >= 0 {
+			return ansi.StringWidth(l[:i]), y
+		}
+	}
+	t.Fatalf("%q not in\n%s", text, ansi.Strip(view))
+	return 0, 0
+}
+
+func TestWhichKeyAt(t *testing.T) {
+	p := keys.New(keymap, map[string]string{"r": "rate", "space": "leader"})
+	p.Feed("r")
+	view := WhichKey(pal, p, 100, 30, nil)
+	x, y := find(t, view, "clear")
+	if got := WhichKeyAt(p, 100, 30, x, y); got != "x" {
+		t.Errorf("click on clear = %q", got)
+	}
+	x, y = find(t, view, "1 →")
+	if got := WhichKeyAt(p, 100, 30, x, y); got != "1" {
+		t.Errorf("click on 1 = %q", got)
+	}
+	if got := WhichKeyAt(p, 100, 30, 0, 0); got != "" {
+		t.Errorf("click on the border = %q", got)
+	}
+	p.Reset()
+	p.Feed(" ")
+	p.Feed("backspace")
+	view = WhichKey(pal, p, 100, 30, nil)
+	x, y = find(t, view, "+leader")
+	if got := WhichKeyAt(p, 100, 30, x, y); got != "space" {
+		t.Errorf("click on the leader folder = %q", got)
+	}
+}
+
+func TestConfirmClick(t *testing.T) {
+	ran := false
+	c := &Confirm{Title: "Delete?", Body: []string{"• one", "• two"}, Note: "u undoes it", Yes: func() tea.Cmd { ran = true; return nil }}
+	view := c.View(pal, 80)
+	x, y := find(t, view, "yes")
+	if closed, run := c.Click(x, y); !closed || run == nil {
+		t.Fatal("a click on yes should run it")
+	} else {
+		run()
+	}
+	x, y = find(t, view, " n ")
+	if closed, run := c.Click(x+1, y); !closed || run != nil {
+		t.Error("a click on n closes without running")
+	}
+	x, y = find(t, view, "• one")
+	if closed, _ := c.Click(x, y); closed {
+		t.Error("a click on the body does nothing")
+	}
+	x, y = find(t, view, "u undoes")
+	if closed, _ := c.Click(x, y); closed {
+		t.Error("a click on the note does nothing")
+	}
+	if !ran {
+		t.Error("yes did not run")
+	}
+	choice := &Confirm{Title: "Which?", Opts: []Option{{"t", "this one", nil}, {"a", "all", func() tea.Cmd { return nil }}}}
+	x, y = find(t, choice.View(pal, 80), "all")
+	if closed, run := choice.Click(x, y); !closed || run == nil {
+		t.Error("a click on all should pick it")
+	}
+}
+
+func TestThemesMouse(t *testing.T) {
+	th := NewThemes(theme.All[0].ID)
+	x, y := find(t, th.View(pal), theme.All[2].Name)
+	if th.Mouse(mouse.Click, x, y) != ThemePreview || th.Current().ID != theme.All[2].ID {
+		t.Errorf("click previews, got %s", th.Current().ID)
+	}
+	if th.Mouse(mouse.Click, x, y) != ThemeChosen {
+		t.Error("a click on the shown theme keeps it")
+	}
+	if th.Mouse(mouse.WheelDown, 0, 0) != ThemePreview || th.Current().ID != theme.All[3].ID {
+		t.Error("the wheel moves")
+	}
+	if th.Mouse(mouse.Click, 0, 0) != ThemeNothing {
+		t.Error("a click on the border does nothing")
+	}
+}
+
+func TestHelpWheel(t *testing.T) {
+	h := NewHelp(keymap, []string{"Move", "Rate", "App"})
+	h.Mouse(mouse.WheelDown, 2)
+	if !strings.Contains(ansi.Strip(h.View(pal, 80, 2, "Keys")), "clear") {
+		t.Errorf("wheel did not scroll:\n%s", ansi.Strip(h.View(pal, 80, 2, "Keys")))
+	}
+	h.Mouse(mouse.WheelUp, 2)
+	if !strings.Contains(ansi.Strip(h.View(pal, 80, 2, "Keys")), "Move") {
+		t.Error("wheel up did not scroll back")
 	}
 }
