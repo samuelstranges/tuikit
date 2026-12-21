@@ -1,0 +1,153 @@
+package widget
+
+import (
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
+
+	"github.com/samuelstranges/tuikit/keys"
+	"github.com/samuelstranges/tuikit/paint"
+	"github.com/samuelstranges/tuikit/theme"
+)
+
+func init() { lipgloss.SetColorProfile(termenv.TrueColor) }
+
+var pal = paint.New(theme.All[0], false)
+
+func key(k string) tea.KeyMsg {
+	switch k {
+	case "esc":
+		return tea.KeyMsg{Type: tea.KeyEsc}
+	case "enter":
+		return tea.KeyMsg{Type: tea.KeyEnter}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+}
+
+var keymap = []keys.Binding{
+	{Keys: keys.K("j"), Action: "down", Desc: "down", Group: "Move"},
+	{Keys: keys.K("down"), Action: "down", Desc: "down", Group: "Move"},
+	{Keys: keys.K("r", "1"), Action: "rate.1", Desc: "★", Group: "Rate"},
+	{Keys: keys.K("r", "x"), Action: "rate.0", Desc: "clear", Group: "Rate"},
+	{Keys: keys.K("space", "t"), Action: "themes", Desc: "themes", Group: "App"},
+	{Keys: keys.K("q"), Action: "quit", Desc: "quit", Group: "Secret"},
+}
+
+// square checks a popup is a rectangle: every line as wide as the first.
+func square(t *testing.T, label, s string) []string {
+	t.Helper()
+	lines := strings.Split(ansi.Strip(s), "\n")
+	for _, l := range lines {
+		if ansi.StringWidth(l) != ansi.StringWidth(lines[0]) {
+			t.Errorf("%s: ragged line %q", label, l)
+		}
+	}
+	return lines
+}
+
+func TestWhichKey(t *testing.T) {
+	p := keys.New(keymap, map[string]string{"r": "rate", "space": "leader"})
+	p.Feed("r")
+	stars := lipgloss.Color("#ff0000")
+	view := WhichKey(pal, p, 100, 30, func(h keys.Hint) lipgloss.TerminalColor {
+		if strings.HasPrefix(h.Desc, "★") {
+			return stars
+		}
+		return nil
+	})
+	lines := square(t, "which-key", view)
+	if !strings.HasPrefix(lines[0], "╭─ r  rate ") || !strings.Contains(lines[1], "1 → ★") || !strings.Contains(lines[1], "x → clear") {
+		t.Errorf("which-key:\n%s", strings.Join(lines, "\n"))
+	}
+	if !strings.Contains(view, "38;2;255;0;0") {
+		t.Error("the color hook was not used")
+	}
+	p.Reset()
+	p.Feed(" ")
+	if lines := square(t, "leader", WhichKey(pal, p, 100, 30, nil)); !strings.Contains(lines[len(lines)-1], "⌫ base layer · esc close") {
+		t.Errorf("leader footer: %q", lines[len(lines)-1])
+	}
+	if WhichKey(pal, p, 100, 5, nil) != "" {
+		t.Error("a tiny screen shows no hints")
+	}
+}
+
+func TestHelp(t *testing.T) {
+	h := NewHelp(keymap, []string{"Move", "Rate", "App"})
+	view := ansi.Strip(h.View(pal, 80, 8, "Keys"))
+	for _, want := range []string{"Keys", "Move", "j ↓", "r1", "␣t"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("help lacks %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "Secret") {
+		t.Error("groups not asked for are left out")
+	}
+	h.Key(key("/"), 8)
+	for _, r := range "clear" {
+		h.Key(key(string(r)), 8)
+	}
+	if view := ansi.Strip(h.View(pal, 80, 8, "Keys")); strings.Contains(view, "down") || !strings.Contains(view, "clear") {
+		t.Errorf("filtered:\n%s", view)
+	}
+	h.Key(key("esc"), 8) // clears the filter
+	if closed, _ := h.Key(key("esc"), 8); !closed {
+		t.Error("esc should close the help")
+	}
+}
+
+func TestConfirm(t *testing.T) {
+	ran := ""
+	c := &Confirm{Title: "Delete?", Body: []string{"• one"}, Note: "u undoes it", Yes: func() tea.Cmd { ran = "yes"; return nil }}
+	if !strings.Contains(ansi.Strip(c.View(pal, 80)), " n  no   u undoes it") {
+		t.Error("note missing")
+	}
+	if closed, run := c.Key(key("z")); closed || run != nil {
+		t.Error("other keys do nothing")
+	}
+	if closed, run := c.Key(key("y")); !closed || run == nil {
+		t.Fatal("y should run yes")
+	} else {
+		run()
+	}
+	if closed, run := c.Key(key("n")); !closed || run != nil || ran != "yes" {
+		t.Error("n closes without running")
+	}
+	choice := &Confirm{Title: "Which?", Opts: []Option{{"t", "this one", func() tea.Cmd { ran = "t"; return nil }}, {"a", "all", func() tea.Cmd { ran = "a"; return nil }}}}
+	if _, run := choice.Key(key("enter")); run == nil {
+		t.Fatal("enter picks the first")
+	} else {
+		run()
+	}
+	if ran != "t" {
+		t.Errorf("ran %q", ran)
+	}
+	square(t, "choice", choice.View(pal, 80))
+}
+
+func TestThemes(t *testing.T) {
+	th := NewThemes("nord")
+	if th.Current().ID != "nord" {
+		t.Errorf("opens on %s", th.Current().ID)
+	}
+	if th.Key(key("j")) != ThemePreview || th.Current().ID != "everforest" {
+		t.Errorf("j → %s", th.Current().ID)
+	}
+	if th.Key(key("j")) != ThemePreview || th.Current().ID != "everforest" {
+		t.Error("j at the end stays")
+	}
+	if th.Key(key("g")) != ThemePreview || th.Current().ID != theme.All[0].ID {
+		t.Error("g goes to the top")
+	}
+	if th.Key(key("z")) != ThemeNothing || th.Key(key("enter")) != ThemeChosen || th.Key(key("esc")) != ThemeCancel || th.Before().ID != "nord" {
+		t.Error("events")
+	}
+	lines := square(t, "themes", th.View(pal))
+	if len(lines) != len(theme.All)+4 || !strings.Contains(lines[1], "▌ Tokyo Night") {
+		t.Errorf("themes:\n%s", strings.Join(lines, "\n"))
+	}
+}
