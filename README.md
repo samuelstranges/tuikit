@@ -1,9 +1,13 @@
 # tuikit
 
-The pieces [twig](../twig) and [shelf](../bookshelf) share: vim-style keys
-with counts, sequences and which-key, the themes, the popups, a prompt line
-with history, and a test harness that checks every frame. Built on Bubble
-Tea and lipgloss.
+Pieces for vim-like terminal apps in Go: keys with counts, sequences and
+which-key, themes, popups, a prompt line with history, and a test harness
+that checks every frame. Built on Bubble Tea and lipgloss, and pulled out of
+two apps that share them: twig, a Taskwarrior UI, and shelf, a reading list.
+
+```sh
+go get github.com/samuelstranges/tuikit@latest
+```
 
 It is the layer under an app, not a framework: an app keeps its own model,
 views, columns and data, and calls these.
@@ -70,20 +74,25 @@ tuitest.Golden(t, "read", h.Screen(), "make golden")
 defines that flag (`flag.Bool("update", …)`) unless something it imports
 does, as teatest does.
 
-## Linking
+## Versions
 
-The apps point at a local checkout in their `go.mod`:
+It is v0: the API may still change between minor versions while the apps
+using it settle it.
 
+To work on tuikit and an app together, list both in a `go.work` above them,
+so the app builds against the local checkout without touching its `go.mod`:
+
+```sh
+go work init ./tuikit ./myapp
 ```
-require github.com/samuelstranges/tuikit v0.0.0
-replace github.com/samuelstranges/tuikit => ../tuikit
-```
-
-Once it is pushed, tag versions and drop the `replace`, so a change made for
-one app can't break another before it updates.
 
 ## Development
 
 ```sh
 make test      # go vet, then every test with -race
 ```
+
+## License
+
+MIT. The theme palettes are their projects' own: Tokyo Night, Catppuccin,
+Rosé Pine, Gruvbox, Kanagawa, Nord and Everforest.
